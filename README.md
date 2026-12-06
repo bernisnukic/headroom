@@ -57,8 +57,7 @@ The Settings segment next to the tabs (or `headroom --settings`) has two things:
   `~/.config/autostart/headroom.desktop`; on macOS it adds a launch agent for your account
   only. Turning it off removes the file again.
 - **Show in the top bar**: RAM, CPU and GPU, in any combination, with RAM only by default.
-  With the window closed, CPU is read every 2 s and GPU every 20 s, so showing them costs
-  nothing measurable.
+  On Linux, with the window closed, CPU is read every 2 s and GPU every 20 s when shown.
 
 Choices are saved in `~/.config/headroom/settings` and apply right away.
 
@@ -67,14 +66,23 @@ Choices are saved in `~/.config/headroom/settings` and apply right away.
 Headroom runs on Apple Silicon and builds with only the Command Line Tools; Xcode is not
 needed, because gpui's shaders are compiled at launch.
 
-- **Menu bar item** in place of the tray icon: the chosen values as text, with a menu to
-  open the window or quit. `headroom --tray` starts with just the menu bar item.
+- **Menu bar item**: the chosen values appear in CPU, RAM, GPU order, with the same colours
+  as the Dock charts. A menu opens the window or quits the app. `headroom --tray` starts
+  without opening the window.
+- **Dock icon**: live CPU (blue), RAM (mint) and GPU (red) charts for the last two minutes.
+  The three traces share one scale from 0% at the bottom to 100% at the top. They update
+  every two seconds, even if the window is closed. Each trace starts with its first
+  reading across the chart, then fills in its history from the right.
 - **Memory**: RAM in use and the kernel's memory pressure level (Normal, Elevated,
   Critical), a breakdown into apps, compressed, wired and system, freeable cache and free,
   swap, and RAM per app with the 1-hour trend. Helper processes are grouped under their
   app. Processes owned by other users are skipped.
 - **CPU**: total, load average, a meter per core and per-app CPU, threads and CPU time.
 - **GPU**: how busy the Apple GPU is (overall, renderer and tiler) and the memory it uses.
+
+| Dock icon | Menu bar |
+| --- | --- |
+| ![Headroom's Dock icon with three live traces](docs/screenshot-macos-dock.png) | ![Headroom's menu bar showing CPU before RAM](docs/screenshot-macos-menu-bar.png) |
 
 Not available on macOS, because there is no public source for them: the out-of-memory kill
 history and kill limit, CPU temperature and clock speed, GPU temperature and power, and
@@ -155,14 +163,18 @@ window measured 4.8%: 3.6% on the drawing thread and 0.4% on the board-sensor th
 
 ## Install
 
-On macOS, with Rust installed:
+On macOS, with Rust and the Command Line Tools installed:
 
 ```bash
 git clone https://github.com/bernisnukic/headroom
 cd headroom
-cargo build --release
-./target/release/headroom
+./macos/build-app.sh
+open target/macos/Headroom.app
 ```
+
+The script builds for the local Mac, adds the Finder icon and bundle metadata, and applies
+an ad-hoc signature for local use. It places `Headroom.app` under `target/macos`, or under
+`$CARGO_TARGET_DIR/macos` when that variable is set. You can move the bundle to Applications.
 
 On Linux:
 

@@ -6,8 +6,14 @@ mod collect;
 #[cfg_attr(target_os = "macos", path = "macos/cpu.rs")]
 mod cpu;
 mod demo;
+#[cfg(target_os = "macos")]
+#[path = "macos/dock.rs"]
+mod dock;
 #[cfg_attr(target_os = "macos", path = "macos/gpu.rs")]
 mod gpu;
+#[cfg(target_os = "macos")]
+#[path = "macos/palette.rs"]
+mod palette;
 // finds no sensors on macOS and stays idle
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 mod sensors;
@@ -62,13 +68,14 @@ impl Source {
 pub struct BarState {
     /// RAM in use, %; also named in the tray menu.
     pub used_pct: u8,
-    /// The chosen values, in RAM, CPU, GPU order.
+    /// The chosen values, in the platform's display order.
     pub items: Vec<(BarItem, u8)>,
     /// Memory: 0 = fine, 1 = warn, 2 = bad.
     pub level: u8,
     pub tip: String,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl BarState {
     /// "RAM 62%  CPU 8%"
     pub fn text(&self) -> String {
@@ -76,6 +83,16 @@ impl BarState {
             return format!("RAM {}%", self.used_pct);
         }
         self.items.iter().map(|(i, v)| format!("{} {v}%", i.label())).collect::<Vec<_>>().join("  ")
+    }
+}
+
+impl Snapshot {
+    fn metric_percent(&self, item: BarItem) -> Option<f64> {
+        match item {
+            BarItem::Cpu => Some(f64::from(self.cpu.total).clamp(0.0, 100.0)),
+            BarItem::Ram => (self.mem.total > 0).then(|| self.mem.used() as f64 / self.mem.total as f64 * 100.0),
+            BarItem::Gpu => self.gpu.devices.iter().filter(|d| !d.asleep).map(|d| f64::from(d.busy)).reduce(f64::max),
+        }
     }
 }
 
@@ -297,8 +314,7 @@ impl Monitor {
     }
 
     fn tray_state(&self) -> BarState {
-        let m = &self.snap.mem;
-        let used = (m.used() as f64 / m.total.max(1) as f64 * 100.0).round() as u8;
+        let used = self.snap.metric_percent(BarItem::Ram).unwrap_or_default().round() as u8;
         let level = self
             .insights
             .iter()
@@ -309,8 +325,7 @@ impl Monitor {
             })
             .max()
             .unwrap_or(0)
-            // macOS keeps RAM nearly full on purpose (cache, compression), so
-            // only the pressure-based insights colour the icon there
+            // macOS uses the pressure-based insights for the warning indicator.
             .max(if cfg!(target_os = "macos") { 0 } else if used >= 90 { 2 } else if used >= 80 { 1 } else { 0 });
         let tip = self
             .snap
@@ -320,16 +335,10 @@ impl Monitor {
             .map(|a| format!("{} {}", a.name, fmt_kib(a.total())))
             .collect::<Vec<_>>()
             .join("\n");
-        let gpu = self.snap.gpu.devices.iter().filter(|d| !d.asleep).map(|d| d.busy).reduce(f32::max);
         let items = BarItem::ALL
             .into_iter()
             .filter(|i| self.settings.shows(*i))
-            .filter_map(|i| match i {
-                BarItem::Ram => Some((i, used)),
-                BarItem::Cpu => Some((i, self.snap.cpu.total.round().clamp(0.0, 100.0) as u8)),
-                // not shown until the first GPU sample (or ever, without a GPU)
-                BarItem::Gpu => gpu.map(|g| (i, g.round().clamp(0.0, 100.0) as u8)),
-            })
+            .filter_map(|i| self.snap.metric_percent(i).map(|v| (i, v.round().clamp(0.0, 100.0) as u8)))
             .collect();
         BarState { used_pct: used, items, level, tip }
     }
@@ -511,8 +520,8 @@ fn main() {
         let mut collector = if demo { Source::Demo(demo::Demo::new()) } else { Source::Real(Collector::new()) };
         let (settings, autostart) =
             if demo { (Settings::default(), false) } else { (settings::load(), settings::autostart_enabled()) };
-        // a GPU value in the top bar should not wait for the first tray scan
-        let first = collector.collect(false, settings.bar_gpu);
+        // The Dock needs GPU samples regardless of the menu-bar selection.
+        let first = collector.collect(false, cfg!(target_os = "macos") || settings.bar_gpu);
         let first_kills = if demo { demo::kills() } else { collect::kills() };
         let monitor = cx.new(|_| {
             let mut m = Monitor {
@@ -547,6 +556,16 @@ fn main() {
         if !start_hidden || tray.is_none() {
             show_window(cx, &monitor);
         }
+        #[cfg(target_os = "macos")]
+        let mut dock = {
+            let m = monitor.read(cx);
+            if let Some(t) = &tray {
+                t.update(|t| t.state = m.tray_state());
+            }
+            let mut dock = dock::DockIcon::default();
+            dock.sample(&m.snap);
+            dock
+        };
 
         // refresh loop: collect on a background thread, apply on the UI thread
         let collector = Arc::new(Mutex::new(collector));
@@ -590,11 +609,9 @@ fn main() {
                 }
                 let tab = m.read_with(cx, |m, _| m.tab).unwrap_or_default();
                 let want_cpu = open && tab == Tab::Cpu;
-                // GPU busy also feeds the CPU tab's GPU column
-                // and the top bar, if it shows GPU: then it is read at every
-                // full scan, which is every 20 s while the window is closed
+                // Linux samples GPU on demand. The Mac Dock uses it on every refresh.
                 let bar_gpu = has_tray && m.read_with(cx, |m, _| m.settings.bar_gpu).unwrap_or(false);
-                let want_gpu = open && matches!(tab, Tab::Cpu | Tab::Gpu) || bar_gpu;
+                let want_gpu = cfg!(target_os = "macos") || open && matches!(tab, Tab::Cpu | Tab::Gpu) || bar_gpu;
                 let pressured = m
                     .read_with(cx, |m, _| m.snap.user_psi.some10 > 5.0 || m.snap.mem.available * 10 < m.snap.mem.total)
                     .unwrap_or(false);
@@ -617,6 +634,8 @@ fn main() {
                     .await;
                 let Ok(state) = m.update(cx, |m, cx| {
                     m.apply(snap, None);
+                    #[cfg(target_os = "macos")]
+                    dock.sample(&m.snap);
                     if open {
                         m.sync_a11y();
                     }

@@ -17,6 +17,9 @@ pub enum BarItem {
 }
 
 impl BarItem {
+    #[cfg(target_os = "macos")]
+    pub const ALL: [BarItem; 3] = [BarItem::Cpu, BarItem::Ram, BarItem::Gpu];
+    #[cfg(not(target_os = "macos"))]
     pub const ALL: [BarItem; 3] = [BarItem::Ram, BarItem::Cpu, BarItem::Gpu];
 
     pub fn label(self) -> &'static str {

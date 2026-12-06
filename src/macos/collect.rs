@@ -373,8 +373,7 @@ impl Collector {
         }
     }
 
-    /// Full scan. `want_cpu` adds per-app CPU, `want_gpu` reads the GPU's
-    /// statistics; each only while its tab is visible.
+    /// Full scan. `want_cpu` adds per-app CPU, and `want_gpu` reads the GPU's statistics.
     pub fn collect(&mut self, want_cpu: bool, want_gpu: bool) -> Snapshot {
         let t0 = Instant::now();
         let mem = meminfo();
@@ -460,12 +459,12 @@ impl Collector {
         snap
     }
 
-    /// Cheap refresh: memory, pressure and system CPU only; the app list
-    /// comes from the last full scan.
+    /// Refresh the system totals for the Dock while reusing the last app list.
     pub fn collect_light(&mut self, open: bool) -> Snapshot {
-        let Some(mut s) = self.last.clone() else { return self.collect(false, false) };
+        let Some(mut s) = self.last.clone() else { return self.collect(false, true) };
         s.mem = meminfo();
         s.pressure = pressure();
+        s.gpu = self.gpu_c.sample();
         let apps = std::mem::take(&mut s.cpu.apps);
         s.cpu = self.cpu.sample_system(open);
         if open {
