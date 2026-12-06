@@ -16,6 +16,7 @@ ksni = { version = "0.3.7", default-features = false, features = ["blocking", "a
 nvml-wrapper = "0.13.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block = "0.1"
 cocoa = "0.26"
 core-foundation = "0.10"
 objc = "0.2"

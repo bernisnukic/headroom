@@ -57,8 +57,7 @@ The Settings segment next to the tabs (or `headroom --settings`) has two things:
   `~/.config/autostart/headroom.desktop`; on macOS it adds a launch agent for your account
   only. Turning it off removes the file again.
 - **Show in the top bar**: RAM, CPU and GPU, in any combination, with RAM only by default.
-  With the window closed, CPU is read every 2 s and GPU every 20 s, so showing them costs
-  nothing measurable.
+  On Linux, with the window closed, CPU is read every 2 s and GPU every 20 s when shown.
 
 Choices are saved in `~/.config/headroom/settings` and apply right away.
 
@@ -67,10 +66,11 @@ Choices are saved in `~/.config/headroom/settings` and apply right away.
 Headroom runs on Apple Silicon and builds with only the Command Line Tools; Xcode is not
 needed, because gpui's shaders are compiled at launch.
 
-- **Menu bar item** in place of the tray icon: the chosen values as text, with a menu to
-  open the window or quit. `headroom --tray` starts without opening the window.
-- **Dock icon**: a live graph of RAM usage over the last two minutes, updated while the
-  app is running, even if its window is closed.
+- **Menu bar item**: the chosen values appear in CPU, RAM, GPU order, with the same colours
+  as the Dock charts. A menu opens the window or quits the app. `headroom --tray` starts
+  without opening the window.
+- **Dock icon**: live CPU (blue), RAM (mint) and GPU (red) charts for the last two minutes.
+  They update every two seconds, even if the window is closed.
 - **Memory**: RAM in use and the kernel's memory pressure level (Normal, Elevated,
   Critical), a breakdown into apps, compressed, wired and system, freeable cache and free,
   swap, and RAM per app with the 1-hour trend. Helper processes are grouped under their

@@ -3,7 +3,7 @@
 //! use and the GPU's clock, temperature and power are only exposed through
 //! private interfaces, so they are left out.
 //!
-//! Measured only while the GPU tab is visible.
+//! The Dock and menu bar also use these readings while the window is closed.
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{CString, c_char};

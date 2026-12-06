@@ -365,9 +365,11 @@ fn settings_view(m: &Monitor, monitor: &Entity<Monitor>) -> gpui::Div {
                 .on_click(move |_, _, cx| mm.update(cx, |m, cx| m.toggle_bar(item, cx))),
         );
     }
-    let bar = bar.child(note(
-        "At least one stays on. While the window is closed, CPU is read every 2 s as before and GPU every 20 s.",
-    ));
+    let bar = bar.child(note(if MAC {
+        "At least one stays on. The Dock charts update even while the window is closed."
+    } else {
+        "At least one stays on. While the window is closed, CPU is read every 2 s as before and GPU every 20 s."
+    }));
     div()
         .flex()
         .flex_col()

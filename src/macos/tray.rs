@@ -1,7 +1,6 @@
 //! Menu bar item (NSStatusItem): the values chosen in Settings as short text
-//! ("RAM 63%  CPU 8%"), amber or red when memory needs attention, with a menu
-//! to open the window or quit. Created and updated on the main thread only
-//! (the refresh loop runs there), and redrawn only when the text changes.
+//! ("CPU 8%  RAM 63%"), coloured to match the Dock. An amber or red dot
+//! indicates memory pressure. Updated on the main thread only.
 
 use std::cell::RefCell;
 use std::ffi::CString;
@@ -12,9 +11,9 @@ use objc::declare::ClassDecl;
 use objc::runtime::{Object, Sel};
 use objc::{class, msg_send, sel, sel_impl};
 
+use crate::palette::{Id, menu_color};
+use crate::settings::BarItem;
 use crate::{BarState, Cmd};
-
-type Id = *mut Object;
 
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
@@ -32,8 +31,7 @@ pub struct Handle {
     item: Id,
     open_item: Id,
     tray: RefCell<RamTray>,
-    /// What is on screen now: title, level, tooltip, menu label.
-    shown: RefCell<Option<(String, u8, String, u8)>>,
+    shown: RefCell<Option<BarState>>,
 }
 
 /// An autoreleased NSString.
@@ -68,12 +66,11 @@ impl Handle {
         let mut t = self.tray.borrow_mut();
         f(&mut t);
         let s = &t.state;
-        let now = (s.text(), s.level, s.tip.clone(), s.used_pct);
-        if self.shown.borrow().as_ref() == Some(&now) {
+        if self.shown.borrow().as_ref() == Some(s) {
             return;
         }
         objc::rc::autoreleasepool(|| unsafe { self.draw(s) });
-        *self.shown.borrow_mut() = Some(now);
+        *self.shown.borrow_mut() = Some(s.clone());
     }
 
     unsafe fn draw(&self, s: &BarState) {
@@ -82,20 +79,34 @@ impl Handle {
             if button.is_null() {
                 return;
             }
-            let color: Id = match s.level {
-                0 => msg_send![class!(NSColor), labelColor],
-                1 => msg_send![class!(NSColor), systemOrangeColor],
-                _ => msg_send![class!(NSColor), systemRedColor],
-            };
             let size: f64 = msg_send![class!(NSFont), systemFontSize];
             // fixed-width digits, so the item doesn't twitch as the number changes
-            let font: Id = msg_send![class!(NSFont), monospacedDigitSystemFontOfSize: size weight: 0.0f64];
-            let keys = [NSForegroundColorAttributeName, NSFontAttributeName];
-            let vals = [color, font];
-            let attrs: Id =
-                msg_send![class!(NSDictionary), dictionaryWithObjects: vals.as_ptr() forKeys: keys.as_ptr() count: 2usize];
-            let title: Id = msg_send![class!(NSAttributedString), alloc];
-            let title: Id = msg_send![title, initWithString: ns_string(&s.text()) attributes: attrs];
+            let font: Id =
+                msg_send![class!(NSFont), monospacedDigitSystemFontOfSize: size weight: 0.0f64];
+            let title: Id = msg_send![class!(NSMutableAttributedString), new];
+            let fallback = [(BarItem::Ram, s.used_pct)];
+            let items = if s.items.is_empty() {
+                &fallback[..]
+            } else {
+                &s.items[..]
+            };
+            for (index, &(item, value)) in items.iter().enumerate() {
+                let separator = if index == 0 { "" } else { "  " };
+                append_text(
+                    title,
+                    &format!("{separator}{} {value}%", item.label()),
+                    font,
+                    menu_color(item),
+                );
+            }
+            if s.level > 0 {
+                let warning: Id = if s.level == 1 {
+                    msg_send![class!(NSColor), systemOrangeColor]
+                } else {
+                    msg_send![class!(NSColor), systemRedColor]
+                };
+                append_text(title, "  •", font, warning);
+            }
             let _: () = msg_send![button, setAttributedTitle: title];
             let _: () = msg_send![title, release];
             let _: () = msg_send![button, setToolTip: ns_string(&s.tip)];
@@ -105,11 +116,26 @@ impl Handle {
     }
 }
 
+unsafe fn append_text(title: Id, text: &str, font: Id, color: Id) {
+    unsafe {
+        let keys = [NSForegroundColorAttributeName, NSFontAttributeName];
+        let values = [color, font];
+        let attrs: Id = msg_send![class!(NSDictionary), dictionaryWithObjects: values.as_ptr() forKeys: keys.as_ptr() count: keys.len()];
+        let segment: Id = msg_send![class!(NSAttributedString), alloc];
+        let segment: Id = msg_send![segment, initWithString: ns_string(text) attributes: attrs];
+        let _: () = msg_send![title, appendAttributedString: segment];
+        let _: () = msg_send![segment, release];
+    }
+}
+
 pub fn spawn(tx: Sender<Cmd>) -> Option<Handle> {
     let _ = TX.set(tx);
     let mut decl = ClassDecl::new("HeadroomMenuTarget", class!(NSObject))?;
     unsafe {
-        decl.add_method(sel!(openWindow:), on_open as extern "C" fn(&Object, Sel, Id));
+        decl.add_method(
+            sel!(openWindow:),
+            on_open as extern "C" fn(&Object, Sel, Id),
+        );
         decl.add_method(sel!(quitApp:), on_quit as extern "C" fn(&Object, Sel, Id));
     }
     let target_class = decl.register();
@@ -135,7 +161,9 @@ pub fn spawn(tx: Sender<Cmd>) -> Option<Handle> {
         Some(Handle {
             item,
             open_item,
-            tray: RefCell::new(RamTray { state: BarState::default() }),
+            tray: RefCell::new(RamTray {
+                state: BarState::default(),
+            }),
             shown: RefCell::new(None),
         })
     })?;
