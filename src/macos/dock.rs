@@ -14,10 +14,15 @@ use crate::settings::BarItem;
 const HISTORY: Duration = Duration::from_secs(120);
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 const ICON_SIZE: f64 = 128.0;
-const LEFT: f64 = 18.0;
-const RIGHT: f64 = 110.0;
-const BOTTOM: f64 = 21.0;
-const TOP: f64 = 106.0;
+const ICON_INSET: f64 = 12.0;
+const CARD_SIZE: f64 = ICON_SIZE - 2.0 * ICON_INSET;
+const CORNER_RADIUS: f64 = 22.0;
+const LEFT: f64 = 24.0;
+const RIGHT: f64 = 104.0;
+const BOTTOM: f64 = 27.0;
+const TOP: f64 = 101.0;
+// AppKit paints later traces over earlier ones where their paths or dots overlap.
+const DRAW_ORDER: [BarItem; 3] = [BarItem::Ram, BarItem::Gpu, BarItem::Cpu];
 
 struct Sample {
     at: Instant,
@@ -41,7 +46,7 @@ impl DockIcon {
         }
         self.samples.push_back(Sample {
             at: now,
-            values: BarItem::ALL.map(|item| snapshot.metric_percent(item)),
+            values: DRAW_ORDER.map(|item| snapshot.metric_percent(item)),
         });
         while self
             .samples
@@ -60,13 +65,10 @@ impl DockIcon {
             let image: Id = msg_send![image, initWithSize: NSSize::new(ICON_SIZE, ICON_SIZE)];
             let _: () = msg_send![image, lockFocus];
 
-            let card = rect(5.0, 5.0, 118.0, 118.0);
-            let background: Id = msg_send![class!(NSBezierPath), bezierPathWithRoundedRect: card xRadius: 26.0f64 yRadius: 26.0f64];
+            let card = rect(ICON_INSET, ICON_INSET, CARD_SIZE, CARD_SIZE);
+            let background: Id = msg_send![class!(NSBezierPath), bezierPathWithRoundedRect: card xRadius: CORNER_RADIUS yRadius: CORNER_RADIUS];
             let _: () = msg_send![srgb(0.055, 0.09, 0.13), setFill];
             let _: () = msg_send![background, fill];
-            let _: () = msg_send![srgb(0.27, 0.35, 0.43), setStroke];
-            let _: () = msg_send![background, setLineWidth: 2.0f64];
-            let _: () = msg_send![background, stroke];
 
             let grid: Id = msg_send![class!(NSBezierPath), bezierPath];
             for percent in [0.0, 50.0, 100.0] {
@@ -78,7 +80,7 @@ impl DockIcon {
             let _: () = msg_send![grid, setLineWidth: 1.5f64];
             let _: () = msg_send![grid, stroke];
 
-            for (index, item) in BarItem::ALL.into_iter().enumerate() {
+            for (index, item) in DRAW_ORDER.into_iter().enumerate() {
                 self.draw_trace(now, index, item);
             }
 
