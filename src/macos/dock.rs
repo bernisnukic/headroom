@@ -93,7 +93,15 @@ impl DockIcon {
     unsafe fn draw_trace(&self, now: Instant, index: usize, item: BarItem) {
         unsafe {
             let line: Id = msg_send![class!(NSBezierPath), bezierPath];
-            let mut last = None;
+            // Fill the portion of the chart before the oldest reading with its value.
+            let mut last = self
+                .samples
+                .front()
+                .and_then(|sample| sample.values[index])
+                .map(|value| NSPoint::new(LEFT, y_for_percent(value)));
+            if let Some(point) = last {
+                let _: () = msg_send![line, moveToPoint: point];
+            }
             for sample in &self.samples {
                 let Some(value) = sample.values[index] else {
                     last = None;
