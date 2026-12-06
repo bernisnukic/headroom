@@ -70,7 +70,8 @@ needed, because gpui's shaders are compiled at launch.
   as the Dock charts. A menu opens the window or quits the app. `headroom --tray` starts
   without opening the window.
 - **Dock icon**: live CPU (blue), RAM (mint) and GPU (red) charts for the last two minutes.
-  They update every two seconds, even if the window is closed.
+  The three traces share one scale from 0% at the bottom to 100% at the top. They update
+  every two seconds, even if the window is closed.
 - **Memory**: RAM in use and the kernel's memory pressure level (Normal, Elevated,
   Critical), a breakdown into apps, compressed, wired and system, freeable cache and free,
   swap, and RAM per app with the 1-hour trend. Helper processes are grouped under their

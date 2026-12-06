@@ -16,8 +16,8 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 const ICON_SIZE: f64 = 128.0;
 const LEFT: f64 = 18.0;
 const RIGHT: f64 = 110.0;
-const BASELINES: [f64; 3] = [84.0, 52.0, 20.0];
-const ROW_HEIGHT: f64 = 21.0;
+const BOTTOM: f64 = 21.0;
+const TOP: f64 = 106.0;
 
 struct Sample {
     at: Instant,
@@ -69,7 +69,8 @@ impl DockIcon {
             let _: () = msg_send![background, stroke];
 
             let grid: Id = msg_send![class!(NSBezierPath), bezierPath];
-            for y in BASELINES {
+            for percent in [0.0, 50.0, 100.0] {
+                let y = y_for_percent(percent);
                 let _: () = msg_send![grid, moveToPoint: NSPoint::new(LEFT, y)];
                 let _: () = msg_send![grid, lineToPoint: NSPoint::new(RIGHT, y)];
             }
@@ -77,8 +78,8 @@ impl DockIcon {
             let _: () = msg_send![grid, setLineWidth: 1.5f64];
             let _: () = msg_send![grid, stroke];
 
-            for (row, item) in BarItem::ALL.into_iter().enumerate() {
-                self.draw_row(now, row, item);
+            for (index, item) in BarItem::ALL.into_iter().enumerate() {
+                self.draw_trace(now, index, item);
             }
 
             let _: () = msg_send![image, unlockFocus];
@@ -87,20 +88,17 @@ impl DockIcon {
         }
     }
 
-    unsafe fn draw_row(&self, now: Instant, row: usize, item: BarItem) {
+    unsafe fn draw_trace(&self, now: Instant, index: usize, item: BarItem) {
         unsafe {
             let line: Id = msg_send![class!(NSBezierPath), bezierPath];
             let mut last = None;
             for sample in &self.samples {
-                let Some(value) = sample.values[row] else {
+                let Some(value) = sample.values[index] else {
                     last = None;
                     continue;
                 };
                 let age = (now - sample.at).as_secs_f64() / HISTORY.as_secs_f64();
-                let point = NSPoint::new(
-                    RIGHT - age * (RIGHT - LEFT),
-                    BASELINES[row] + value.clamp(0.0, 100.0) / 100.0 * ROW_HEIGHT,
-                );
+                let point = NSPoint::new(RIGHT - age * (RIGHT - LEFT), y_for_percent(value));
                 if last.is_some() {
                     let _: () = msg_send![line, lineToPoint: point];
                 } else {
@@ -111,7 +109,7 @@ impl DockIcon {
 
             let accent = chart_color(item);
             let _: () = msg_send![accent, setStroke];
-            let _: () = msg_send![line, setLineWidth: 3.5f64];
+            let _: () = msg_send![line, setLineWidth: 3.0f64];
             let _: () = msg_send![line, setLineCapStyle: 1isize]; // NSRoundLineCapStyle
             let _: () = msg_send![line, setLineJoinStyle: 1isize]; // NSRoundLineJoinStyle
             let _: () = msg_send![line, stroke];
@@ -127,4 +125,21 @@ impl DockIcon {
 
 fn rect(x: f64, y: f64, width: f64, height: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))
+}
+
+fn y_for_percent(percent: f64) -> f64 {
+    BOTTOM + percent.clamp(0.0, 100.0) / 100.0 * (TOP - BOTTOM)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dock_uses_the_same_full_height_scale_for_every_trace() {
+        assert_eq!(y_for_percent(0.0), BOTTOM);
+        assert_eq!(y_for_percent(50.0), (BOTTOM + TOP) / 2.0);
+        assert_eq!(y_for_percent(100.0), TOP);
+        assert!(((y_for_percent(9.0) - BOTTOM) / (TOP - BOTTOM) - 0.09).abs() < f64::EPSILON);
+    }
 }
