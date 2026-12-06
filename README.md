@@ -79,6 +79,10 @@ needed, because gpui's shaders are compiled at launch.
 - **CPU**: total, load average, a meter per core and per-app CPU, threads and CPU time.
 - **GPU**: how busy the Apple GPU is (overall, renderer and tiler) and the memory it uses.
 
+| Dock icon | Menu bar |
+| --- | --- |
+| ![Headroom's Dock icon with three live traces](docs/screenshot-macos-dock.png) | ![Headroom's menu bar showing CPU before RAM](docs/screenshot-macos-menu-bar.png) |
+
 Not available on macOS, because there is no public source for them: the out-of-memory kill
 history and kill limit, CPU temperature and clock speed, GPU temperature and power, and
 per-app swap and GPU use. Those parts of the window are hidden. The accessibility tree and
