@@ -68,7 +68,9 @@ Headroom runs on Apple Silicon and builds with only the Command Line Tools; Xcod
 needed, because gpui's shaders are compiled at launch.
 
 - **Menu bar item** in place of the tray icon: the chosen values as text, with a menu to
-  open the window or quit. `headroom --tray` starts with just the menu bar item.
+  open the window or quit. `headroom --tray` starts without opening the window.
+- **Dock icon**: a live graph of RAM usage over the last two minutes, updated while the
+  app is running, even if its window is closed.
 - **Memory**: RAM in use and the kernel's memory pressure level (Normal, Elevated,
   Critical), a breakdown into apps, compressed, wired and system, freeable cache and free,
   swap, and RAM per app with the 1-hour trend. Helper processes are grouped under their
@@ -155,14 +157,18 @@ window measured 4.8%: 3.6% on the drawing thread and 0.4% on the board-sensor th
 
 ## Install
 
-On macOS, with Rust installed:
+On macOS, with Rust and the Command Line Tools installed:
 
 ```bash
 git clone https://github.com/bernisnukic/headroom
 cd headroom
-cargo build --release
-./target/release/headroom
+./macos/build-app.sh
+open target/macos/Headroom.app
 ```
+
+The script builds for the local Mac, adds the Finder icon and bundle metadata, and applies
+an ad-hoc signature for local use. It places `Headroom.app` under `target/macos`, or under
+`$CARGO_TARGET_DIR/macos` when that variable is set. You can move the bundle to Applications.
 
 On Linux:
 

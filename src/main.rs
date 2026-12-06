@@ -6,6 +6,9 @@ mod collect;
 #[cfg_attr(target_os = "macos", path = "macos/cpu.rs")]
 mod cpu;
 mod demo;
+#[cfg(target_os = "macos")]
+#[path = "macos/dock.rs"]
+mod dock;
 #[cfg_attr(target_os = "macos", path = "macos/gpu.rs")]
 mod gpu;
 // finds no sensors on macOS and stays idle
@@ -547,6 +550,12 @@ fn main() {
         if !start_hidden || tray.is_none() {
             show_window(cx, &monitor);
         }
+        #[cfg(target_os = "macos")]
+        let mut dock = {
+            let mut dock = dock::RamDockIcon::default();
+            dock.sample(&monitor.read(cx).snap.mem);
+            dock
+        };
 
         // refresh loop: collect on a background thread, apply on the UI thread
         let collector = Arc::new(Mutex::new(collector));
@@ -617,6 +626,8 @@ fn main() {
                     .await;
                 let Ok(state) = m.update(cx, |m, cx| {
                     m.apply(snap, None);
+                    #[cfg(target_os = "macos")]
+                    dock.sample(&m.snap.mem);
                     if open {
                         m.sync_a11y();
                     }
