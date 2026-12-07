@@ -263,18 +263,26 @@ pub fn cpu_ns(pid: i32) -> Option<u64> {
 /// Google Chrome.app counts as "Google Chrome". Anything outside a bundle
 /// goes by its executable name.
 fn app_name(path: &str) -> String {
-    if let Some(i) = path.find(".app/") {
-        let head = &path[..i];
-        return head.rsplit('/').next().unwrap_or(head).to_string();
+    if let Some(bundle) = app_bundle(path).and_then(|bundle| bundle.strip_suffix(".app")) {
+        return bundle.rsplit('/').next().unwrap_or(bundle).to_string();
     }
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
-fn exe_name(pid: i32) -> String {
-    let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+pub(crate) fn app_bundle(path: &str) -> Option<&str> {
+    let end = path.find(".app/")? + ".app".len();
+    Some(&path[..end])
+}
+
+pub(crate) fn executable_path(pid: i32) -> Option<String> {
+    let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
-    if n > 0 {
-        return app_name(&String::from_utf8_lossy(&buf[..n as usize]));
+    (n > 0).then(|| String::from_utf8_lossy(&buf[..n as usize]).trim_end_matches('\0').to_owned())
+}
+
+fn exe_name(pid: i32) -> String {
+    if let Some(path) = executable_path(pid) {
+        return app_name(&path);
     }
     let mut name = [0u8; 64];
     let n = unsafe { libc::proc_name(pid, name.as_mut_ptr().cast(), name.len() as u32) };
