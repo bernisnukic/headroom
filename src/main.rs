@@ -6,6 +6,7 @@ mod collect;
 #[cfg_attr(target_os = "macos", path = "macos/cpu.rs")]
 mod cpu;
 mod demo;
+mod reveal;
 #[cfg_attr(target_os = "macos", path = "macos/gpu.rs")]
 mod gpu;
 // finds no sensors on macOS and stays idle

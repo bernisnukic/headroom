@@ -45,6 +45,10 @@ This is the Linux layout. The [macOS](#macos) section lists what differs there.
 - **Notifications**: when pressure reaches 60% of the oomd limit, and whenever something is
   killed for memory.
 
+Double-click an app row to reveal its executable in the Linux file manager or its
+application bundle in Finder. On macOS, processes outside a bundle reveal the executable.
+This action is disabled in demo mode.
+
 Data is sampled every 2 seconds. Between samples, numbers, bars and rows ease to their new
 values in about a third of a second and the charts slide one slot. Frames are only drawn
 while something is moving.
