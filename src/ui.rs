@@ -4,10 +4,11 @@
 
 use gpui::{
     Bounds, Context, CursorStyle, Decorations, ElementId, Entity, FontWeight, HitboxBehavior, IntoElement,
-    MouseButton, Pixels, Point, Render, ResizeEdge, Rgba, SharedString, Size, Subscription, Window, canvas, div,
+    MouseButton, Pixels, Point, Render, ResizeEdge, Rgba, SharedString, Size, Subscription, Window, canvas, div, img,
     point, prelude::*, px, relative, rgb,
 };
 
+use crate::app_icons::{APP_ROWS, AppIcons};
 use crate::cpu::{CpuApp, CpuSnap};
 use crate::gpu::{GpuApp, GpuSnap};
 use crate::settings::BarItem;
@@ -183,7 +184,37 @@ pub const NO_QUIT: &[&str] = &[
 
 const COLS: [f32; 6] = [70., 64., 64., 88., 72., 56.];
 
-fn app_row(a: &AppUse, pending: Option<&str>, monitor: &Entity<Monitor>, wide: bool) -> impl IntoElement {
+fn app_name(name: &str, icons: &AppIcons) -> gpui::Div {
+    let icon = if let Some(image) = icons.get(name) {
+        img(image).size(px(18.)).into_any_element()
+    } else {
+        div()
+            .size(px(18.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(14.))
+                    .h(px(12.))
+                    .rounded(px(2.))
+                    .border_1()
+                    .border_color(c(FAINT))
+                    .child(div().mt(px(2.)).h(px(1.)).bg(c(FAINT))),
+            )
+            .into_any_element()
+    };
+    div()
+        .flex_1()
+        .min_w(px(140.))
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(div().size(px(18.)).flex_none().child(icon))
+        .child(div().min_w(px(0.)).truncate().text_color(c(TEXT)).child(name.to_owned()))
+}
+
+fn app_row(a: &AppUse, icons: &AppIcons, pending: Option<&str>, monitor: &Entity<Monitor>, wide: bool) -> impl IntoElement {
     let growth = a.growth_mb_h.unwrap_or(0.0);
     let _ = growth;
     let leaking = a.steady_growth();
@@ -206,7 +237,7 @@ fn app_row(a: &AppUse, pending: Option<&str>, monitor: &Entity<Monitor>, wide: b
         .rounded(px(R))
         .hover(|s| s.bg(c(HOVER)))
         .whitespace_nowrap()
-        .child(div().flex_1().min_w(px(140.)).overflow_hidden().truncate().text_color(c(TEXT)).child(a.name.clone()))
+        .child(app_name(&a.name, icons))
         .child(mono(pad(fmt_kib(a.pss), 7)).w(px(COLS[0])).text_right().text_color(c(size_col)))
         .when(!MAC, |d| d.child(
             mono(pad(if a.swap > 1024 { fmt_kib(a.swap) } else { "-".into() }, 7))
@@ -486,7 +517,7 @@ const CPU_COLS: [f32; 5] = [64., 124., 76., 60., 56.];
 
 const GPU_COL: f32 = 52.;
 
-fn cpu_row(a: &CpuApp, gpu: Option<f32>, pending: Option<&str>, monitor: &Entity<Monitor>, wide: bool) -> impl IntoElement {
+fn cpu_row(a: &CpuApp, icons: &AppIcons, gpu: Option<f32>, pending: Option<&str>, monitor: &Entity<Monitor>, wide: bool) -> impl IntoElement {
     let name = a.name.clone();
     let confirming = pending == Some(a.name.as_str());
     let can_quit = !NO_QUIT.contains(&a.name.as_str()) && !a.pids.contains(&(std::process::id() as i32));
@@ -504,7 +535,7 @@ fn cpu_row(a: &CpuApp, gpu: Option<f32>, pending: Option<&str>, monitor: &Entity
         .rounded(px(R))
         .whitespace_nowrap()
         .hover(|s| s.bg(c(HOVER)))
-        .child(div().flex_1().min_w(px(140.)).overflow_hidden().truncate().text_color(c(TEXT)).child(a.name.clone()))
+        .child(app_name(&a.name, icons))
         .child(
             mono(pad(format!("{:.1}%", a.pct), 7))
                 .w(px(CPU_COLS[0]))
@@ -563,6 +594,7 @@ fn insight_list(items: &[crate::collect::Insight]) -> gpui::Div {
 
 fn cpu_view(
     s: &CpuSnap,
+    icons: &AppIcons,
     insights: &[crate::collect::Insight],
     pending: Option<&str>,
     monitor: &Entity<Monitor>,
@@ -704,7 +736,7 @@ fn cpu_view(
     let apps = if s.apps.is_empty() || s.measuring_apps {
         apps.child(div().px_2().text_color(c(DIM)).child("Measuring per-app CPU, this takes 2 seconds."))
     } else {
-        let shown: Vec<_> = s.apps.iter().take(20).collect();
+        let shown: Vec<_> = s.apps.iter().take(APP_ROWS).collect();
         apps.child(sliding_rows(
             shown.len(),
             shown
@@ -712,7 +744,7 @@ fn cpu_view(
                 .map(|a| {
                     (
                         ys.get(&a.name).copied().unwrap_or(0.0),
-                        cpu_row(a, g.app_busy(&a.name), pending, monitor, wide).into_any_element(),
+                        cpu_row(a, icons, g.app_busy(&a.name), pending, monitor, wide).into_any_element(),
                     )
                 })
                 .collect(),
@@ -769,7 +801,7 @@ fn quit_button(id: String, name: String, confirming: bool, group: SharedString, 
         })
 }
 
-fn gpu_row(a: &GpuApp, pending: Option<&str>, monitor: &Entity<Monitor>, wide: bool) -> impl IntoElement {
+fn gpu_row(a: &GpuApp, icons: &AppIcons, pending: Option<&str>, monitor: &Entity<Monitor>, wide: bool) -> impl IntoElement {
     let can_quit = !NO_QUIT.contains(&a.name.as_str()) && !a.pids.contains(&(std::process::id() as i32));
     let hot = a.max_busy >= 80.0;
     let group: SharedString = format!("grow-{}", a.name).into();
@@ -784,7 +816,7 @@ fn gpu_row(a: &GpuApp, pending: Option<&str>, monitor: &Entity<Monitor>, wide: b
         .rounded(px(R))
         .whitespace_nowrap()
         .hover(|s| s.bg(c(HOVER)))
-        .child(div().flex_1().min_w(px(140.)).overflow_hidden().truncate().text_color(c(TEXT)).child(a.name.clone()))
+        .child(app_name(&a.name, icons))
         .children(a.busy.iter().map(|b| {
             mono(pad(if *b >= 0.5 { format!("{b:.0}%") } else { "-".into() }, 5))
                 .w(px(64.))
@@ -807,6 +839,7 @@ fn gpu_row(a: &GpuApp, pending: Option<&str>, monitor: &Entity<Monitor>, wide: b
 
 fn gpu_view(
     g: &GpuSnap,
+    icons: &AppIcons,
     insights: &[crate::collect::Insight],
     pending: Option<&str>,
     monitor: &Entity<Monitor>,
@@ -936,12 +969,12 @@ fn gpu_view(
     let apps = if g.measuring || g.apps.is_empty() {
         apps.child(div().px_2().text_color(c(DIM)).child("Measuring per-app GPU use, this takes 2 seconds."))
     } else {
-        let shown: Vec<_> = g.apps.iter().take(20).collect();
+        let shown: Vec<_> = g.apps.iter().take(APP_ROWS).collect();
         apps.child(sliding_rows(
             shown.len(),
             shown
                 .iter()
-                .map(|a| (ys.get(&a.name).copied().unwrap_or(0.0), gpu_row(a, pending, monitor, wide).into_any_element()))
+                .map(|a| (ys.get(&a.name).copied().unwrap_or(0.0), gpu_row(a, icons, pending, monitor, wide).into_any_element()))
                 .collect(),
         ))
     };
@@ -1129,7 +1162,7 @@ impl Render for RamView {
                     .flex()
                     .flex_col()
                     .child({
-                        let shown: Vec<_> = s.apps.iter().take(20).collect();
+                        let shown: Vec<_> = s.apps.iter().take(APP_ROWS).collect();
                         sliding_rows(
                             shown.len(),
                             shown
@@ -1137,7 +1170,7 @@ impl Render for RamView {
                                 .map(|a| {
                                     (
                                         ys.get(&a.name).copied().unwrap_or(0.0),
-                                        app_row(a, pending, &self.monitor, wide).into_any_element(),
+                                        app_row(a, &m.app_icons, pending, &self.monitor, wide).into_any_element(),
                                     )
                                 })
                                 .collect(),
@@ -1192,8 +1225,8 @@ impl Render for RamView {
             match tab {
             // macOS keeps no OOM kill log a normal user can read
             Tab::Memory => div().flex().flex_col().gap_5().child(overview).child(breakdown).child(why).child(apps).when(!MAC, |d| d.child(kills)),
-            Tab::Cpu => cpu_view(&s.cpu, &m.cpu_insights, pending, &self.monitor, wide, &ys, ceiling, shift, &s.gpu, &s.board),
-            Tab::Gpu => gpu_view(&s.gpu, &m.gpu_insights, pending, &self.monitor, wide, &ys, &gpu_shifts, &s.board),
+            Tab::Cpu => cpu_view(&s.cpu, &m.app_icons, &m.cpu_insights, pending, &self.monitor, wide, &ys, ceiling, shift, &s.gpu, &s.board),
+            Tab::Gpu => gpu_view(&s.gpu, &m.app_icons, &m.gpu_insights, pending, &self.monitor, wide, &ys, &gpu_shifts, &s.board),
             }
         };
         let content = div()
