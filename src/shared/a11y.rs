@@ -1,5 +1,5 @@
 //! The Linux build publishes its own AT-SPI tree. AT-SPI does not exist on
-//! macOS, so this keeps the same interface and does nothing.
+//! macOS or Windows, so this keeps the same interface and does nothing.
 
 use futures::channel::mpsc::UnboundedSender;
 

@@ -1,24 +1,34 @@
-#[cfg_attr(target_os = "macos", path = "macos/a11y.rs")]
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg_attr(not(target_os = "linux"), path = "shared/a11y.rs")]
 mod a11y;
 mod anim;
 #[cfg_attr(target_os = "macos", path = "macos/collect.rs")]
+#[cfg_attr(windows, path = "windows/collect.rs")]
 mod collect;
 #[cfg_attr(target_os = "macos", path = "macos/cpu.rs")]
+#[cfg_attr(windows, path = "shared/cpu.rs")]
 mod cpu;
 mod demo;
 #[cfg_attr(target_os = "macos", path = "macos/gpu.rs")]
+#[cfg_attr(windows, path = "windows/gpu.rs")]
 mod gpu;
 // finds no sensors on macOS and stays idle
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod sensors;
 mod settings;
 #[cfg_attr(target_os = "macos", path = "macos/tray.rs")]
+#[cfg_attr(windows, path = "windows/tray.rs")]
 mod tray;
 mod ui;
 
+#[cfg(unix)]
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -80,7 +90,7 @@ impl BarState {
 }
 
 // macOS has no kill log and no AT-SPI, so some variants are never sent there
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub enum Cmd {
     Show,
     ShowTab(Tab),
@@ -122,7 +132,7 @@ pub struct Monitor {
     pub show_settings: bool,
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn notify(urgency: &str, title: &str, body: &str) {
     if demo::on() {
         return;
@@ -196,6 +206,13 @@ impl Monitor {
                 notify("critical", "Memory pressure is critical", &format!("Biggest: {}", top.join(", ")));
             }
         }
+        #[cfg(windows)]
+        if !demo::on() && collect::critical(&snap.mem)
+            && self.last_pressure_alert.is_none_or(|t| t.elapsed() > Duration::from_secs(300))
+        {
+            self.last_pressure_alert = Some(Instant::now());
+            notify("critical", "Memory is running low", &format!("{} RAM available. Check Headroom for the largest apps.", fmt_kib(snap.mem.available)));
+        }
         self.insights = collect::insights(&snap, self.policy);
         self.cpu_insights = cpu::insights(&snap.cpu);
         self.gpu_insights = gpu::insights(&snap.gpu);
@@ -249,6 +266,9 @@ impl Monitor {
         if confirmed {
             // demo pids are made up and may belong to real processes
             if let Some(a) = self.snap.apps.iter().find(|a| a.name == name).filter(|_| !demo::on()) {
+                #[cfg(windows)]
+                tray::close_apps(a);
+                #[cfg(unix)]
                 for pid in &a.pids {
                     unsafe { libc::kill(*pid, libc::SIGTERM) };
                 }
@@ -336,11 +356,14 @@ impl Monitor {
 }
 
 fn show_window(cx: &mut App, monitor: &Entity<Monitor>) {
-    // macOS raises an open window without fuss
-    #[cfg(target_os = "macos")]
+    #[cfg(not(target_os = "linux"))]
     {
         if let Some(h) = monitor.read(cx).window {
-            if h.update(cx, |_, w, _| w.activate_window()).is_ok() {
+            if h.update(cx, |_, w, _| {
+                #[cfg(windows)]
+                tray::show(w);
+                w.activate_window()
+            }).is_ok() {
                 cx.activate(true);
                 return;
             }
@@ -375,8 +398,22 @@ fn show_window(cx: &mut App, monitor: &Entity<Monitor>) {
         window_background: WindowBackgroundAppearance::Opaque,
         ..options
     };
+    #[cfg(windows)]
+    let options = WindowOptions {
+        // GPUI keeps the resizable Windows frame and delegates the caption to our tab row.
+        titlebar: Some(TitlebarOptions {
+            title: Some("Headroom".into()),
+            appears_transparent: true,
+            ..Default::default()
+        }),
+        window_decorations: Some(WindowDecorations::Server),
+        window_background: WindowBackgroundAppearance::Opaque,
+        ..options
+    };
     let handle = cx
         .open_window(options, |window, cx| {
+            #[cfg(windows)]
+            tray::install_close_handler(window, cx);
             window.set_window_title("Headroom");
             cx.new(|cx| ui::RamView::new(m, cx))
         })
@@ -391,6 +428,7 @@ fn show_window(cx: &mut App, monitor: &Entity<Monitor>) {
 /// user create the socket first and squat it. If that name is taken by
 /// something else, mkdtemp makes a fresh random one (single-instance then only
 /// covers this process); if even that fails, there is no socket at all.
+#[cfg(unix)]
 fn private_tmp() -> Option<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -417,6 +455,7 @@ fn private_tmp() -> Option<PathBuf> {
 }
 
 /// Worked out once: the fallback directory must not be re-created at exit.
+#[cfg(unix)]
 fn socket_path() -> Option<PathBuf> {
     static PATH: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
@@ -432,6 +471,7 @@ fn socket_path() -> Option<PathBuf> {
 }
 
 /// Returns false if another instance is running (it was asked to show itself).
+#[cfg(unix)]
 fn single_instance(tx: UnboundedSender<Cmd>) -> bool {
     // no safe place for the socket: run without single-instance
     let Some(path) = socket_path() else { return true };
@@ -470,6 +510,11 @@ fn single_instance(tx: UnboundedSender<Cmd>) -> bool {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args().any(|a| matches!(a.as_str(), "--dump" | "--bench")) {
+        use windows_sys::Win32::System::Console::*;
+        unsafe { AttachConsole(ATTACH_PARENT_PROCESS); }
+    }
     if demo::on() && std::env::args().any(|a| a == "--bench") {
         eprintln!("--bench times the real collectors and does not run with --demo");
         return;
@@ -512,7 +557,10 @@ fn main() {
         let (settings, autostart) =
             if demo { (Settings::default(), false) } else { (settings::load(), settings::autostart_enabled()) };
         // a GPU value in the top bar should not wait for the first tray scan
-        let first = collector.collect(false, settings.bar_gpu);
+        let first = collector.collect(
+            cfg!(windows) && std::env::args().any(|a| a == "--cpu"),
+            settings.bar_gpu || (cfg!(windows) && std::env::args().any(|a| a == "--gpu")),
+        );
         let first_kills = if demo { demo::kills() } else { collect::kills() };
         let monitor = cx.new(|_| {
             let mut m = Monitor {
@@ -544,6 +592,10 @@ fn main() {
         });
 
         let tray = if std::env::var_os("HEADROOM_NO_TRAY").is_some() { None } else { tray::spawn(tx.clone()) };
+        #[cfg(windows)]
+        if let Some(t) = &tray {
+            t.update(|t| t.state = monitor.read(cx).tray_state());
+        }
         if !start_hidden || tray.is_none() {
             show_window(cx, &monitor);
         }
@@ -551,7 +603,7 @@ fn main() {
         // refresh loop: collect on a background thread, apply on the UI thread
         let collector = Arc::new(Mutex::new(collector));
         let board = Arc::new(Mutex::new(sensors::Board::default()));
-        let board_tx = if demo { None } else { sensors::spawn(board.clone()) };
+        let board_tx = if demo || cfg!(windows) { None } else { sensors::spawn(board.clone()) };
         let m = monitor.clone();
         let tx_kills = tx.clone();
         if !demo {
@@ -582,6 +634,8 @@ fn main() {
                 let c = collector.clone();
                 let board = board.clone();
                 let open = cx.update(|cx| !cx.windows().is_empty()).unwrap_or(false);
+                #[cfg(windows)]
+                let open = open && !tray::hidden();
                 if open != board_open {
                     board_open = open;
                     if let Some(t) = &board_tx {
@@ -666,6 +720,7 @@ fn main() {
         })
         .detach();
     });
+    #[cfg(unix)]
     if let Some(p) = socket_path() {
         let _ = std::fs::remove_file(p);
     }
@@ -691,11 +746,13 @@ fn mac_menus(cx: &mut App) {
     }]);
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "linux"))]
 use collect::dump;
+#[cfg(windows)]
+use tray::{single_instance, notify};
 
 /// Terminal report: `headroom --dump`
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn dump() {
     let mut c = Collector::new();
     let t = Instant::now();
