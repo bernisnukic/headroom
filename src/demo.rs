@@ -7,7 +7,9 @@
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use crate::collect::{App, GIB, Kill, MIB, MemInfo, OomdPolicy, Snapshot, fmt_age, fmt_kib};
+use crate::collect::{App, GIB, Kill, MIB, MemInfo, OomdPolicy, Snapshot, fmt_kib};
+#[cfg(unix)]
+use crate::collect::fmt_age;
 use crate::cpu::{CpuApp, CpuSnap};
 use crate::gpu::{GpuApp, GpuDevice, GpuEngine, GpuSnap};
 
@@ -85,7 +87,12 @@ fn cast() -> Vec<Sim> {
         sim("Spotify", 5, 540.0, 0.0, 60.0, 90.0, 2.0, 74, [0.5, 0.0], 7.9),
         sim("Terminal", 2, 190.0, 0.0, 0.0, 30.0, 0.8, 12, [0.3, 0.0], 8.1),
     ];
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    v.extend([
+        sim("explorer.exe", 1, 220.0, 0.0, 0.0, 80.0, 0.7, 45, [0.2, 0.0], 8.2),
+        sim("dwm.exe", 1, 380.0, 0.0, 0.0, 520.0, 2.3, 32, [4.0, 0.0], 8.2),
+    ]);
+    #[cfg(target_os = "linux")]
     v.extend([
         sim("gnome-shell", 1, 820.0, 0.0, 30.0, 940.0, 3.5, 28, [4.0, 0.0], 8.2),
         sim("Xwayland", 1, 140.0, 0.0, 0.0, 60.0, 0.4, 9, [0.5, 0.0], 8.2),
@@ -219,7 +226,7 @@ impl Demo {
                     ((at - (t - 3570.0)) / 3600.0, s.ram_at(at) + s.swap + s.gpu_mem)
                 }).collect();
                 let (slope, r2) = fit(&pts);
-                let extra = if cfg!(target_os = "macos") { 0.0 } else { s.swap + s.gpu_mem };
+                let extra = if !cfg!(target_os = "linux") { 0.0 } else { s.swap + s.gpu_mem };
                 let spark = (0..crate::collect::SPARK_POINTS)
                     .map(|k| mb(s.ram_at(t - (crate::collect::SPARK_POINTS - 1 - k) as f64 * 30.0) + extra))
                     .collect();
@@ -235,7 +242,7 @@ impl Demo {
                     spark,
                     ..Default::default()
                 };
-                if !cfg!(target_os = "macos") {
+                if cfg!(target_os = "linux") {
                     a.swap = mb(s.swap);
                     a.gpu = mb(s.gpu_mem);
                 }
@@ -267,6 +274,12 @@ impl Demo {
         } else {
             mem.free + mem.file_cache * 85 / 100
         };
+
+        #[cfg(windows)]
+        {
+            mem.swap_total = TOTAL + 8 * GIB;
+            mem.swap_used = mem.used() + 2 * GIB;
+        }
 
         // --- CPU ---
         let core_at = |c: usize, at: f64| -> f64 {
@@ -381,8 +394,9 @@ impl Demo {
         }
         let gpu = GpuSnap { devices, apps: gpu_apps, measuring: false };
 
+        #[cfg_attr(windows, allow(unused_mut))]
         let mut s = Snapshot { mem, apps, took: Duration::from_millis(3), cpu, gpu, ..Default::default() };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
         {
             use crate::collect::Psi;
             // amber: above 40% of oomd's limit, below where it would warn
@@ -407,6 +421,12 @@ impl Demo {
 }
 
 /// `headroom --demo --dump`: the simulated machine at its first tick.
+#[cfg(windows)]
+pub fn dump() {
+    crate::collect::report(&Demo::new().at(0));
+}
+
+#[cfg(unix)]
 pub fn dump() {
     let s = Demo::new().at(0);
     let m = &s.mem;

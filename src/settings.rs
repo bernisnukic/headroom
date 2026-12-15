@@ -97,10 +97,12 @@ impl Settings {
     }
 }
 
+#[cfg(unix)]
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
+#[cfg(unix)]
 fn config_dir() -> Option<PathBuf> {
     match std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from) {
         Some(d) if d.is_absolute() => Some(d),
@@ -132,12 +134,12 @@ fn write_atomic(p: &Path, text: &str) -> io::Result<()> {
 }
 
 /// The same entry install.sh writes for `--autostart`.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn autostart_file(home: &Path) -> PathBuf {
     home.join(".config/autostart/headroom.desktop")
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn autostart_text(home: &Path) -> Option<String> {
     Some(format!(
         "[Desktop Entry]
@@ -189,15 +191,18 @@ fn autostart_text(_home: &Path) -> Option<String> {
     ))
 }
 
+#[cfg(unix)]
 pub fn autostart_enabled() -> bool {
     home().is_some_and(|h| autostart_file(&h).exists())
 }
 
+#[cfg(unix)]
 pub fn set_autostart(on: bool) -> io::Result<()> {
     let home = home().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
     set_autostart_in(&home, on)
 }
 
+#[cfg(unix)]
 fn set_autostart_in(home: &Path, on: bool) -> io::Result<()> {
     let p = autostart_file(home);
     if on {
@@ -237,6 +242,7 @@ mod tests {
         assert_eq!(s, Settings { bar_ram: false, bar_cpu: false, bar_gpu: true });
     }
 
+    #[cfg(unix)]
     #[test]
     fn autostart_on_then_off() {
         let home = std::env::temp_dir().join(format!("headroom-test-{}", std::process::id()));
@@ -250,5 +256,35 @@ mod tests {
         // turning off twice is fine
         set_autostart_in(&home, false).unwrap();
         std::fs::remove_dir_all(&home).unwrap();
+    }
+}
+
+#[cfg(windows)]
+fn config_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+#[cfg(windows)]
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+#[cfg(windows)]
+pub fn autostart_enabled() -> bool {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    RegKey::predef(HKEY_CURRENT_USER).open_subkey(RUN)
+        .and_then(|k| k.get_value::<String, _>("Headroom")).is_ok()
+}
+
+#[cfg(windows)]
+pub fn set_autostart(on: bool) -> io::Result<()> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN)?;
+    if on {
+        let cmd = format!(r#""{}" --tray"#, std::env::current_exe()?.display());
+        key.set_value("Headroom", &cmd)
+    } else {
+        match key.delete_value("Headroom") {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
     }
 }

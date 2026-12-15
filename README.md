@@ -1,7 +1,7 @@
 # Headroom
 
-A small, fast system monitor for Linux and macOS, written in Rust with
-[gpui](https://www.gpui.rs/). It sits in the top bar as a RAM percentage and opens a window
+A small, fast system monitor for Linux, macOS and Windows, written in Rust with
+[gpui](https://www.gpui.rs/). It sits in the top bar or Windows system tray and opens a window
 that shows where your RAM, CPU and GPU go, and on Linux why the system is killing your apps.
 
 It is built to be left running: on Linux about 0.05% CPU in the tray and around 1% with the
@@ -18,7 +18,7 @@ machine, so nothing in them comes from a real computer.
 
 ## What it shows
 
-This is the Linux layout. The [macOS](#macos) section lists what differs there.
+This is the Linux layout. See [macOS](#macos) and [Windows](#windows) for platform differences.
 
 - **Top bar**: the % of RAM used, with a bar under it that turns green, amber or red with
   memory pressure. Click it to open the window. It needs GNOME's AppIndicator extension,
@@ -60,7 +60,8 @@ The Settings segment next to the tabs (or `headroom --settings`) has two things:
   With the window closed, CPU is read every 2 s and GPU every 20 s, so showing them costs
   nothing measurable.
 
-Choices are saved in `~/.config/headroom/settings` and apply right away.
+Choices apply right away. They live in `~/.config/headroom/settings` on Linux and macOS
+and in `%APPDATA%\headroom\settings` on Windows.
 
 ## macOS
 
@@ -93,6 +94,27 @@ Measured on an M1 with 16 GB on 11 November 2026:
 That is higher than on Linux. gpui keeps a display link running while a window is visible,
 which costs about 1% on its own, and the per-app sparklines on the CPU tab are drawn as
 many small bars. The numbers ease at 30 frames a second on macOS to keep this down.
+
+## Windows
+
+![Headroom CPU tab on Windows 11 in demo mode](docs/screenshot-windows.png)
+
+The system tray icon shows a bar for each selected metric. Hover for percentages,
+click to open Headroom, or right-click for a tab, Settings or Quit. Closing the window
+keeps the tray active. Start at login registers the current executable with `--tray`
+under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+
+- **Memory** shows physical RAM and system commit against its limit. Per-app working
+  sets include shared pages. Headroom groups processes by executable name and tracks
+  growth for an hour. It warns below 5% available RAM or at 95% of the commit limit.
+  Confirming Quit asks visible windows to close so apps can prompt to save changes.
+- **CPU** shows total and per-logical-processor activity, per-app CPU time and history.
+- **GPU** uses Windows performance counters and DXGI. It shows the busiest engine
+  per adapter and app, dedicated memory usage and per-app graphics memory commitment
+  when the driver exposes these counters. GPU monitoring requires WDDM 2.0 or later.
+
+Windows does not show Linux pressure or kill records, per-app swap, board sensors,
+temperature or clock speed.
 
 ## Demo mode
 
@@ -154,6 +176,18 @@ window measured 4.8%: 3.6% on the drawing thread and 0.4% on the board-sensor th
 `headroom --bench` prints the per-part timings on your machine.
 
 ## Install
+
+On Windows x64, install stable Rust (MSVC), Visual Studio Build Tools with **Desktop
+development with C++** and a Windows SDK. From the repository directory in PowerShell, run
+
+```powershell
+cargo build --release --locked
+.\target\release\headroom.exe
+```
+
+You can copy the executable to a permanent location before enabling Start at login.
+For terminal reports, use `.\target\release\headroom.exe --dump | Out-Host` so
+PowerShell waits for the GUI executable to finish.
 
 On macOS, with Rust installed:
 

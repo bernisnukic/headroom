@@ -33,9 +33,9 @@ const WARN: u32 = 0xe0a23a;
 const BAD: u32 = 0xf0524f;
 
 const R: f32 = 4.0;
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 const SANS: &str = "Ubuntu Sans";
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 const MONO: &str = "Ubuntu Sans Mono";
 #[cfg(target_os = "macos")]
 const SANS: &str = ".SystemUIFont";
@@ -44,6 +44,13 @@ const MONO: &str = "Menlo";
 const EDGE: f32 = 6.0; // resize grab margin
 /// macOS: native window frame and traffic lights, no swap, GPU or kill
 /// figures per app, and a pressure level instead of PSI.
+const WIN: bool = cfg!(windows);
+#[cfg(windows)]
+const SANS: &str = "Segoe UI";
+#[cfg(windows)]
+const MONO: &str = "Consolas";
+#[cfg(windows)]
+pub const NO_QUIT: &[&str] = &["explorer.exe", "winlogon.exe", "dwm.exe", "csrss.exe", "System", "svchost.exe"];
 const MAC: bool = cfg!(target_os = "macos");
 
 fn c(hex: u32) -> Rgba {
@@ -171,7 +178,7 @@ fn sparkline(vals: &[u64], color: u32) -> impl IntoElement {
     bars(pts, 40, 0.0, 0.0).w(px(80.)).h(px(14.))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub const NO_QUIT: &[&str] =
     &["gnome-shell", "Xwayland", "systemd", "headroom", "pipewire", "wireplumber", "gnome-session-binary"];
 /// Stopping loginwindow logs you out; the rest are the session's own parts.
@@ -208,13 +215,13 @@ fn app_row(a: &AppUse, pending: Option<&str>, monitor: &Entity<Monitor>, wide: b
         .whitespace_nowrap()
         .child(div().flex_1().min_w(px(140.)).overflow_hidden().truncate().text_color(c(TEXT)).child(a.name.clone()))
         .child(mono(pad(fmt_kib(a.pss), 7)).w(px(COLS[0])).text_right().text_color(c(size_col)))
-        .when(!MAC, |d| d.child(
+        .when(!MAC && !WIN, |d| d.child(
             mono(pad(if a.swap > 1024 { fmt_kib(a.swap) } else { "-".into() }, 7))
                 .w(px(COLS[1]))
                 .text_right()
                 .text_color(c(if a.swap > 256 * MIB { WARN } else { DIM })),
         ))
-        .when(!MAC, |d| d.child(
+        .when(!MAC && !WIN, |d| d.child(
             mono(pad(if a.gpu > 1024 { fmt_kib(a.gpu) } else { "-".into() }, 7))
                 .w(px(COLS[2]))
                 .text_right()
@@ -345,14 +352,16 @@ fn note(text: &'static str) -> gpui::Div {
 
 fn settings_view(m: &Monitor, monitor: &Entity<Monitor>) -> gpui::Div {
     let mm = monitor.clone();
-    let login = checkbox("set-login", "Start Headroom at login, in the top bar", m.autostart, true)
+    let login = checkbox("set-login", if WIN { "Start Headroom at login in the system tray" } else { "Start Headroom at login, in the top bar" }, m.autostart, true)
         .on_click(move |_, _, cx| mm.update(cx, |m, cx| m.toggle_autostart(cx)));
-    let login_note = if MAC {
+    let login_note = if WIN {
+        "Uses the current user’s Run registry key. Turning it off removes the Headroom entry."
+    } else if MAC {
         "Adds a launch agent to ~/Library/LaunchAgents for your account only. Turning it off removes it."
     } else {
         "Adds headroom.desktop to ~/.config/autostart, as install.sh --autostart does. Turning it off removes it."
     };
-    let mut bar = section("Show in the top bar");
+    let mut bar = section(if WIN { "Show in the system tray" } else { "Show in the top bar" });
     for item in BarItem::ALL {
         let (id, label) = match item {
             BarItem::Ram => ("set-ram", "RAM in use"),
@@ -428,7 +437,7 @@ fn titlebar(summary: String, tab: Tab, settings_open: bool, monitor: &Entity<Mon
                 )
                 .child(mono(summary).ml_2().text_color(c(DIM)).text_size(px(12.))),
         )
-        .when(!MAC, |d| d.child(
+        .when(!MAC && !WIN, |d| d.child(
             div()
                 .flex()
                 .gap_1()
@@ -521,7 +530,7 @@ fn cpu_row(a: &CpuApp, gpu: Option<f32>, pending: Option<&str>, monitor: &Entity
             d.child(div().w(px(CPU_COLS[1])).flex().justify_end().child(spark_f(&a.spark, if hot { WARN } else { ACCENT_2 })))
         })
         .child(mono(pad(fmt_cpu_time(a.cpu_secs), 8)).w(px(CPU_COLS[2])).text_right().text_color(c(DIM)))
-        .when(wide, |d| d.child(mono(pad(a.threads.to_string(), 5)).w(px(CPU_COLS[3])).text_right().text_color(c(DIM))))
+        .when(wide && !WIN, |d| d.child(mono(pad(a.threads.to_string(), 5)).w(px(CPU_COLS[3])).text_right().text_color(c(DIM))))
         .child(mono(pad(fmt_age(a.age_s), 7)).w(px(CPU_COLS[4])).text_right().text_color(c(DIM)))
         .child(div().w(px(64.)).flex().justify_end().when(can_quit, |d| {
             d.child(
@@ -607,14 +616,14 @@ fn cpu_view(
                             format!("busy across {n} threads")
                         })),
                 )
-                .child(div().text_color(c(DIM)).child(format!(
+                .when(!WIN, |d| d.child(div().text_color(c(DIM)).child(format!(
                     "Load {:.2}, {:.2}, {:.2} over 1, 5 and 15 min",
                     s.load[0], s.load[1], s.load[2]
-                )))
+                ))))
                 .when(!g.devices.is_empty(), |d| d.child(div().text_color(c(DIM)).child(gpu_summary(g)))),
         )
         // temperature and clock: no public source on Apple Silicon
-        .when(!MAC, |d| d.child(
+        .when(!MAC && !WIN, |d| d.child(
             div()
                 .flex()
                 .flex_col()
@@ -697,7 +706,7 @@ fn cpu_view(
             .when(!MAC, |d| d.child(col_head(GPU_COL, "GPU")))
             .when(wide, |d| d.child(col_head(CPU_COLS[1], "Last 2 min")))
             .child(col_head(CPU_COLS[2], "CPU time"))
-            .when(wide, |d| d.child(col_head(CPU_COLS[3], "Threads")))
+            .when(wide && !WIN, |d| d.child(col_head(CPU_COLS[3], "Threads")))
             .child(col_head(CPU_COLS[4], "Running"))
             .child(div().w(px(64.))),
     );
@@ -817,7 +826,7 @@ fn gpu_view(
 ) -> gpui::Div {
     let mut out = div().flex().flex_col().gap_5();
     if g.devices.is_empty() {
-        return out.child(div().text_color(c(DIM)).child("Reading the GPUs, this takes 2 seconds."));
+        return out.child(div().text_color(c(DIM)).child(if WIN && !g.measuring { "No GPU engine counters available. A WDDM 2.0 or newer driver is required." } else { "Reading the GPUs, this takes 2 seconds." }));
     }
     for (i, d) in g.devices.iter().enumerate() {
         let mut facts: Vec<String> = Vec::new();
@@ -934,7 +943,7 @@ fn gpu_view(
         .child(div().w(px(64.)));
     let apps = section("Apps").child(header);
     let apps = if g.measuring || g.apps.is_empty() {
-        apps.child(div().px_2().text_color(c(DIM)).child("Measuring per-app GPU use, this takes 2 seconds."))
+        apps.child(div().px_2().text_color(c(DIM)).child(if WIN && !g.measuring { "No apps are using the GPU." } else { "Measuring per-app GPU use, this takes 2 seconds." }))
     } else {
         let shown: Vec<_> = g.apps.iter().take(20).collect();
         apps.child(sliding_rows(
@@ -974,9 +983,15 @@ fn cursor_for(edge: ResizeEdge) -> CursorStyle {
     }
 }
 
+#[cfg(windows)]
+fn pressure_view(s: &crate::collect::Snapshot, _: f32, used: f32) -> (String, String, u32, u32) {
+    let color = if crate::collect::critical(&s.mem) { BAD } else if used >= 0.9 { WARN } else { TEXT };
+    (format!("{:.0}%", used * 100.), "physical RAM in use".into(), color, color)
+}
+
 /// The big pressure figure: its text, caption and colour, and the colour of
 /// the "in use" figure.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn pressure_view(s: &crate::collect::Snapshot, lim: f32, used_frac: f32) -> (String, String, u32, u32) {
     let p = s.user_psi.full10;
     let p_col = if p >= lim * 0.8 {
@@ -1001,7 +1016,7 @@ fn pressure_view(s: &crate::collect::Snapshot, _lim: f32, _used_frac: f32) -> (S
 
 impl Render for RamView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let csd = matches!(window.window_decorations(), Decorations::Client { .. });
+        let csd = !WIN && matches!(window.window_decorations(), Decorations::Client { .. });
         let maximized = window.is_maximized();
         let wide = window.viewport_size().width >= px(720.);
         let m = self.monitor.read(cx);
@@ -1070,7 +1085,8 @@ impl Render for RamView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(stacked(&parts, mem.total, 12.))
+            .when(WIN, |d| d.child(stacked(&[(ACCENT, mem.used())], mem.total, 12.)))
+            .when(!WIN, |d| d.child(stacked(&parts, mem.total, 12.))
             .child(
                 div()
                     .flex()
@@ -1083,13 +1099,13 @@ impl Render for RamView {
                     .child(legend(KERNEL, if MAC { "Wired and system" } else { "Kernel" }, fmt_kib(mem.kernel)))
                     .child(legend(CACHE, "Cache, freeable", fmt_kib(mem.file_cache)))
                     .child(legend(TRACK, "Free", fmt_kib(mem.free))),
-            )
+            ))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(div().w(px(40.)).text_color(c(DIM)).child("Swap"))
+                    .child(div().w(px(if WIN { 58. } else { 40. })).text_color(c(DIM)).child(if WIN { "Commit" } else { "Swap" }))
                     .child(div().flex_1().child(stacked(
                         // macOS grows the swap file as it fills, so "nearly full" means nothing there
                         &[(if !MAC && mem.swap_used * 10 > mem.swap_total * 8 { WARN } else { KERNEL }, mem.swap_used)],
@@ -1106,7 +1122,7 @@ impl Render for RamView {
 
         let pending = m.pending_quit.as_ref().map(|(n, _)| n.as_str());
         let col_head = |w: f32, t: &'static str| div().w(px(w)).text_right().child(t);
-        let apps = section("Apps")
+        let apps = section(if WIN { "Apps by working set" } else { "Apps" })
             .child(
                 div()
                     .flex()
@@ -1117,8 +1133,8 @@ impl Render for RamView {
                     .whitespace_nowrap()
                     .child(div().flex_1().min_w(px(140.)).child("Name"))
                     .child(col_head(COLS[0], "RAM"))
-                    .when(!MAC, |d| d.child(col_head(COLS[1], "Swap")))
-                    .when(!MAC, |d| d.child(col_head(COLS[2], "GPU")))
+                    .when(!MAC && !WIN, |d| d.child(col_head(COLS[1], "Swap")))
+                    .when(!MAC && !WIN, |d| d.child(col_head(COLS[2], "GPU")))
                     .when(wide, |d| d.child(col_head(COLS[3], "Last hour")))
                     .child(col_head(COLS[4], "MB/h"))
                     .when(wide, |d| d.child(col_head(COLS[5], "Running")))
@@ -1173,6 +1189,7 @@ impl Render for RamView {
             _ if m.show_settings => "Changes apply right away.".to_string(),
             Tab::Memory => format!("Refreshes every 2 s. Last scan took {} ms.", s.took.as_millis().max(1)),
             Tab::Cpu => format!("Refreshes every 2 s. Per-app CPU: 100% is one full core. Scan {} ms.", s.took.as_millis().max(1)),
+            Tab::Gpu if WIN => format!("Refreshes every 2 s. Each value shows the busiest engine. Scan {} ms.", s.took.as_millis().max(1)),
             Tab::Gpu if MAC => format!("Refreshes every 2 s. Utilisation as the GPU driver reports it. Scan {} ms.", s.took.as_millis().max(1)),
             Tab::Gpu => format!("Refreshes every 2 s. Per-app GPU: share of that GPU's busiest engine. Scan {} ms.", s.took.as_millis().max(1)),
         })
@@ -1191,7 +1208,7 @@ impl Render for RamView {
         } else {
             match tab {
             // macOS keeps no OOM kill log a normal user can read
-            Tab::Memory => div().flex().flex_col().gap_5().child(overview).child(breakdown).child(why).child(apps).when(!MAC, |d| d.child(kills)),
+            Tab::Memory => div().flex().flex_col().gap_5().child(overview).child(breakdown).child(why).child(apps).when(!MAC && !WIN, |d| d.child(kills)),
             Tab::Cpu => cpu_view(&s.cpu, &m.cpu_insights, pending, &self.monitor, wide, &ys, ceiling, shift, &s.gpu, &s.board),
             Tab::Gpu => gpu_view(&s.gpu, &m.gpu_insights, pending, &self.monitor, wide, &ys, &gpu_shifts, &s.board),
             }
@@ -1245,7 +1262,7 @@ impl Render for RamView {
             .when(csd && !maximized, |d| d.border_1().border_color(c(HAIR)).rounded(px(8.)))
             .overflow_hidden()
             // macOS draws the frame itself; the bar fills its transparent title bar
-            .when(csd || MAC, |d| d.child(titlebar(summary, tab, m.show_settings, &self.monitor)))
+            .when(csd || MAC || WIN, |d| d.child(titlebar(summary, tab, m.show_settings, &self.monitor)))
             .child(content);
 
         if !csd || maximized {
