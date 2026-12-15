@@ -400,6 +400,12 @@ fn show_window(cx: &mut App, monitor: &Entity<Monitor>) {
     };
     #[cfg(windows)]
     let options = WindowOptions {
+        // GPUI keeps the resizable Windows frame and delegates the caption to our tab row.
+        titlebar: Some(TitlebarOptions {
+            title: Some("Headroom".into()),
+            appears_transparent: true,
+            ..Default::default()
+        }),
         window_decorations: Some(WindowDecorations::Server),
         window_background: WindowBackgroundAppearance::Opaque,
         ..options

@@ -269,6 +269,7 @@ fn app_row(a: &AppUse, pending: Option<&str>, monitor: &Entity<Monitor>, wide: b
         }))
 }
 
+#[cfg(not(windows))]
 fn control(id: &'static str, label: &'static str, danger: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
@@ -385,6 +386,25 @@ fn settings_view(m: &Monitor, monitor: &Entity<Monitor>) -> gpui::Div {
         .child(bar)
 }
 
+fn tabs(tab: Tab, settings_open: bool, monitor: &Entity<Monitor>) -> gpui::Div {
+    div()
+        .flex()
+        .gap_1()
+        .p(px(2.))
+        .rounded(px(R + 2.))
+        .bg(c(BG))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(tab_button("Memory", Tab::Memory, tab == Tab::Memory && !settings_open, monitor))
+        .child(tab_button("CPU", Tab::Cpu, tab == Tab::Cpu && !settings_open, monitor))
+        .child(tab_button("GPU", Tab::Gpu, tab == Tab::Gpu && !settings_open, monitor))
+        .child(settings_button(settings_open, monitor))
+}
+
+#[cfg(windows)]
+#[path = "windows/titlebar.rs"]
+mod windows_titlebar;
+
+#[cfg(not(windows))]
 fn titlebar(summary: String, tab: Tab, settings_open: bool, monitor: &Entity<Monitor>) -> impl IntoElement {
     div()
         .id("titlebar")
@@ -421,23 +441,10 @@ fn titlebar(summary: String, tab: Tab, settings_open: bool, monitor: &Entity<Mon
                 .items_center()
                 .gap_3()
                 .child(div().font_weight(FontWeight::SEMIBOLD).text_color(c(TEXT)).child("Headroom"))
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .p(px(2.))
-                        .ml_2()
-                        .rounded(px(R + 2.))
-                        .bg(c(BG))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(tab_button("Memory", Tab::Memory, tab == Tab::Memory && !settings_open, monitor))
-                        .child(tab_button("CPU", Tab::Cpu, tab == Tab::Cpu && !settings_open, monitor))
-                        .child(tab_button("GPU", Tab::Gpu, tab == Tab::Gpu && !settings_open, monitor))
-                        .child(settings_button(settings_open, monitor)),
-                )
+                .child(tabs(tab, settings_open, monitor).ml_2())
                 .child(mono(summary).ml_2().text_color(c(DIM)).text_size(px(12.))),
         )
-        .when(!MAC && !WIN, |d| d.child(
+        .when(!MAC, |d| d.child(
             div()
                 .flex()
                 .gap_1()
@@ -1250,6 +1257,11 @@ impl Render for RamView {
             window.request_animation_frame();
         }
 
+        #[cfg(windows)]
+        let bar = windows_titlebar::titlebar(summary, tab, m.show_settings, &self.monitor, maximized, wide);
+        #[cfg(not(windows))]
+        let bar = titlebar(summary, tab, m.show_settings, &self.monitor);
+
         let frame = div()
             .size_full()
             .flex()
@@ -1262,7 +1274,7 @@ impl Render for RamView {
             .when(csd && !maximized, |d| d.border_1().border_color(c(HAIR)).rounded(px(8.)))
             .overflow_hidden()
             // macOS draws the frame itself; the bar fills its transparent title bar
-            .when(csd || MAC || WIN, |d| d.child(titlebar(summary, tab, m.show_settings, &self.monitor)))
+            .when(csd || MAC || WIN, |d| d.child(bar))
             .child(content);
 
         if !csd || maximized {

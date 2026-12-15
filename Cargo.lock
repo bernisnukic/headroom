@@ -2525,6 +2525,7 @@ dependencies = [
  "accesskit_unix",
  "anyhow",
  "core-foundation 0.10.0",
+ "embed-resource",
  "futures",
  "gpui",
  "ksni",
